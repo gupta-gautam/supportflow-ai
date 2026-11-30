@@ -1,0 +1,164 @@
+{
+  "name": "SupportFlow B - Customer Notification",
+  "nodes": [
+    {
+      "id": "sf-node-013",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "supportflow-ticket-created",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      }
+    },
+    {
+      "id": "sf-node-014",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        200
+      ],
+      "notes": "EDIT ME: fromEmail must be an address your SMTP account is allowed to send from.",
+      "notesInFlow": true,
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "sf-node-015",
+              "name": "fromEmail",
+              "value": "CHANGE_ME@your-domain.com",
+              "type": "string"
+            },
+            {
+              "id": "sf-node-016",
+              "name": "companyName",
+              "value": "SupportFlow",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "sf-node-017",
+      "name": "Prepare Acknowledgement",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        200
+      ],
+      "notesInFlow": false,
+      "parameters": {
+        "jsCode": "const cfg = $('Config').first().json;\nconst b = $('Webhook Trigger').first().json.body || {};\nconst isSet = (v) => typeof v === 'string' && v.indexOf('@') !== -1 && v.indexOf('CHANGE_ME') === -1;\nif (!isSet(cfg.fromEmail)) {\n  throw new Error('Set a valid fromEmail in the Config node');\n}\nconst to = String(b.customerEmail || '').trim();\nif (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(to)) throw new Error('A valid customerEmail is required');\nconst ticketId = String(b.ticketId || '').replace(/[^A-Za-z0-9-]/g, '');\nconst firstName = String(b.customerName || '').trim().split(/\\s+/)[0] || 'there';\nconst subjectLine = String(b.subject || '').replace(/[\\r\\n]+/g, ' ').slice(0, 120);\nconst text = [\n  'Hi ' + firstName + ',',\n  '',\n  'Thanks for contacting ' + cfg.companyName + '. We have received your request and created ticket ' + ticketId + '.',\n  '',\n  'Subject: ' + subjectLine,\n  '',\n  'A member of our team will review it and reply to this email address. You do not need to do anything else.',\n  '',\n  'Best regards,',\n  cfg.companyName + ' Support'\n].join('\\n');\nreturn [{ json: { from: cfg.fromEmail, to, subject: 'We received your request [' + ticketId + ']', text, ticketId } }];\n"
+      }
+    },
+    {
+      "id": "sf-node-018",
+      "name": "Email Notification",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        660,
+        200
+      ],
+      "notes": "Select your SMTP credential. If it is missing or sending fails, the webhook answers {\"sent\": false} and the app shows the failure.",
+      "notesInFlow": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "fromEmail": "={{ $json.from }}",
+        "toEmail": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.text }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "sf-node-019",
+      "name": "Respond Result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { sent: !$json.error, channel: 'email', ticketId: $('Prepare Acknowledgement').first().json.ticketId, error: $json.error ? (typeof $json.error === 'string' ? $json.error : ($json.error.message || 'Email send failed')) : null } }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Access-Control-Allow-Origin",
+                "value": "*"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Prepare Acknowledgement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Acknowledgement": {
+      "main": [
+        [
+          {
+            "node": "Email Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Notification": {
+      "main": [
+        [
+          {
+            "node": "Respond Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

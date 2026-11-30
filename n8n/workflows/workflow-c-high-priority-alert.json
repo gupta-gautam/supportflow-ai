@@ -1,0 +1,238 @@
+{
+  "name": "SupportFlow C - High Priority Alert",
+  "nodes": [
+    {
+      "id": "sf-node-020",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "supportflow-ticket-classified",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      }
+    },
+    {
+      "id": "sf-node-021",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        200
+      ],
+      "notes": "EDIT ME: adminEmail receives the alerts. fromEmail must be allowed by your SMTP account.",
+      "notesInFlow": true,
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "sf-node-022",
+              "name": "adminEmail",
+              "value": "CHANGE_ME@your-domain.com",
+              "type": "string"
+            },
+            {
+              "id": "sf-node-023",
+              "name": "fromEmail",
+              "value": "CHANGE_ME@your-domain.com",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "sf-node-024",
+      "name": "Check Priority",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        440,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "sf-node-025",
+              "leftValue": "={{ $('Webhook Trigger').first().json.body.priority }}",
+              "rightValue": "High",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "sf-node-026",
+      "name": "Prepare Admin Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        100
+      ],
+      "notesInFlow": false,
+      "parameters": {
+        "jsCode": "const cfg = $('Config').first().json;\nconst b = $('Webhook Trigger').first().json.body || {};\nconst isSet = (v) => typeof v === 'string' && v.indexOf('@') !== -1 && v.indexOf('CHANGE_ME') === -1;\nif (!isSet(cfg.adminEmail) || !isSet(cfg.fromEmail)) {\n  throw new Error('Set adminEmail and fromEmail in the Config node');\n}\nconst clean = (v, n) => String(v === undefined || v === null ? '' : v).replace(/[\\r\\n]+/g, ' ').slice(0, n);\nconst ticketId = clean(b.ticketId, 40).replace(/[^A-Za-z0-9-]/g, '');\nconst text = [\n  'A HIGH priority support ticket needs attention.',\n  '',\n  'Ticket: ' + ticketId,\n  'Customer: ' + clean(b.customerName, 100) + ' <' + clean(b.customerEmail, 120) + '>',\n  'Category: ' + clean(b.category, 40),\n  'Sentiment: ' + clean(b.sentiment, 40),\n  'Created: ' + clean(b.createdAt, 40),\n  '',\n  'Subject: ' + clean(b.subject, 160),\n  '',\n  'Description:',\n  String(b.description || '').slice(0, 1500)\n].join('\\n');\nreturn [{ json: { from: cfg.fromEmail, to: cfg.adminEmail, subject: '[HIGH] Support ticket ' + ticketId + ': ' + clean(b.subject, 80), text, ticketId } }];\n"
+      }
+    },
+    {
+      "id": "sf-node-027",
+      "name": "Send Admin Notification",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        880,
+        100
+      ],
+      "notes": "Select your SMTP credential. If it is missing or sending fails, the webhook answers {\"alerted\": false} and the app shows the failure.",
+      "notesInFlow": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "fromEmail": "={{ $json.from }}",
+        "toEmail": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.text }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "sf-node-028",
+      "name": "Respond Alert Result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        100
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { alerted: !$json.error, ticketId: $('Prepare Admin Alert').first().json.ticketId, error: $json.error ? (typeof $json.error === 'string' ? $json.error : ($json.error.message || 'Email send failed')) : null } }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Access-Control-Allow-Origin",
+                "value": "*"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "sf-node-029",
+      "name": "Respond Not Needed",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        320
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { alerted: false, reason: 'Priority is not High' } }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Access-Control-Allow-Origin",
+                "value": "*"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Check Priority",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Priority": {
+      "main": [
+        [
+          {
+            "node": "Prepare Admin Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Not Needed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Admin Alert": {
+      "main": [
+        [
+          {
+            "node": "Send Admin Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Admin Notification": {
+      "main": [
+        [
+          {
+            "node": "Respond Alert Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
